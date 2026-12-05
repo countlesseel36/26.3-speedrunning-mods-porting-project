@@ -81,59 +81,9 @@ public final class DiagnosticsManager {
          LOGGER.info("[seedqueue] memory {}: heapUsed={}MB committed={}MB max={}MB", text, value, value2, value3);
       }
    }
-   /**
-    * 堆压力保护：内存紧张时驱逐缓存/预览。
-    */
-   static void memoryGuard() {
-      long value = System.currentTimeMillis();
-      if (value - lastHeapCheckAt >= 10000L) {
-         lastHeapCheckAt = value;
-         Runtime runtime = Runtime.getRuntime();
-         long value2 = runtime.totalMemory() - runtime.freeMemory();
-         long value3 = runtime.maxMemory();
-         double ratio = value3 > 0L ? (double)value2 / (double)value3 : 0.0;
-         long usedMb = value2 / 1048576L;
-         long maxMb = value3 / 1048576L;
-         int percent = (int)Math.round(ratio * 100.0);
 
-         if (!heapPressure && ratio > 0.75) {
-            heapPressure = true;
-            refillCooldownUntil = 0L;
-            LOGGER.warn("[seedqueue] heap pressure {}% ({}MB/{}MB), releasing previews and parked servers", percent, usedMb, maxMb);
 
-            try {
-               PreviewManager.releaseHiddenPreviews("heap pressure");
-               evictPreviewCaches("heap pressure");
-            } catch (Throwable error) {
-               LOGGER.warn("[seedqueue] preview eviction under heap pressure failed", error);
-            }
 
-            int count = parkedCount();
-
-            for (QueueEntry entry : new ArrayList<>(ENTRIES)) {
-               if (count <= 3) {
-                  break;
-               }
-
-               if (entry.parked && !entry.locked && !entry.selected && !entry.transferred && entry != liveEntry) {
-                  ENTRIES.remove(entry);
-                  discardAsync(entry);
-                  count--;
-               }
-            }
-         } else if (heapPressure && ratio < 0.6) {
-            heapPressure = false;
-            refillCooldownUntil = System.currentTimeMillis() + 60000L;
-            LOGGER.info(
-               "[seedqueue] heap pressure eased ({}%, {}MB/{}MB), refill cooldown 60s (effective queue size {})",
-               percent,
-               usedMb,
-               maxMb,
-               effectiveQueueSize()
-            );
-         }
-      }
-   }
    /**
     * 输出生成进度与卡住检测。
     */

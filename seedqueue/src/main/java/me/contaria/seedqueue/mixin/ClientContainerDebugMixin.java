@@ -12,17 +12,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 诊断：-Dseedqueue.inventoryDebug=true 时记录客户端收到的容器全量/增量同步，
- * 用于判断“服务端已合并但客户端不显示”时同步包是否到达客户端。
+ * 诊断容器同步：
+ * - 始终记录异常（同步包不属于当前菜单 / 作用到预览玩家）；
+ * - -Dseedqueue.inventoryDebug=true 时记录每次全量/增量同步。
  */
 @Mixin(ClientPacketListener.class)
 public abstract class ClientContainerDebugMixin {
    @Inject(method = "handleContainerContent", at = @At("TAIL"))
    private void seedqueue$debugContent(ClientboundContainerSetContentPacket packet, CallbackInfo callback) {
-      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
-         return;
-      }
-
       var minecraft = Minecraft.getInstance();
       var player = minecraft.player;
 
@@ -31,6 +28,27 @@ public abstract class ClientContainerDebugMixin {
       }
 
       var menu = packet.containerId() == 0 ? player.inventoryMenu : player.containerMenu;
+      boolean mismatch = packet.containerId() != 0 && packet.containerId() != player.containerMenu.containerId;
+      var preview = me.voidxwalker.worldpreview.WorldPreview.properties();
+      boolean previewPlayer = preview != null && preview.player != null && preview.player == player;
+
+      if (mismatch || previewPlayer) {
+         SeedQueue.LOGGER.warn(
+            "[seedqueue] ANOMALY client content id={} state={} menuState={} size={} playerId={} previewPlayer={} mismatch={}",
+            packet.containerId(),
+            packet.stateId(),
+            menu.getStateId(),
+            menu.slots.size(),
+            player.getId(),
+            previewPlayer,
+            mismatch
+         );
+      }
+
+      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
+         return;
+      }
+
       var inventory = player.getInventory();
       StringBuilder slots = new StringBuilder();
 
@@ -42,8 +60,6 @@ public abstract class ClientContainerDebugMixin {
          }
       }
 
-      var preview = me.voidxwalker.worldpreview.WorldPreview.properties();
-
       SeedQueue.LOGGER.info(
          "[seedqueue] client content id={} state={} menuState={} size={} playerId={} previewPlayer={} mismatch={} inv=({})",
          packet.containerId(),
@@ -51,18 +67,14 @@ public abstract class ClientContainerDebugMixin {
          menu.getStateId(),
          menu.slots.size(),
          player.getId(),
-         preview != null && preview.player != null && preview.player == player,
-         packet.containerId() != 0 && packet.containerId() != player.containerMenu.containerId,
+         previewPlayer,
+         mismatch,
          slots
       );
    }
 
    @Inject(method = "handleContainerSetSlot", at = @At("TAIL"))
    private void seedqueue$debugSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo callback) {
-      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
-         return;
-      }
-
       var minecraft = Minecraft.getInstance();
       var player = minecraft.player;
 
@@ -71,9 +83,27 @@ public abstract class ClientContainerDebugMixin {
       }
 
       var menu = packet.getContainerId() == 0 ? player.inventoryMenu : player.containerMenu;
-
       boolean applies = packet.getContainerId() == 0 || packet.getContainerId() == player.containerMenu.containerId;
+
+      if (!applies) {
+         SeedQueue.LOGGER.warn(
+            "[seedqueue] ANOMALY client slot not applied id={} slot={} state={} menuId={} menuState={} item={}x{}",
+            packet.getContainerId(),
+            packet.getSlot(),
+            packet.getStateId(),
+            menu.containerId,
+            menu.getStateId(),
+            packet.getItem().getItem(),
+            packet.getItem().getCount()
+         );
+      }
+
+      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
+         return;
+      }
+
       var preview = me.voidxwalker.worldpreview.WorldPreview.properties();
+      boolean previewPlayer = preview != null && preview.player != null && preview.player == player;
 
       SeedQueue.LOGGER.info(
          "[seedqueue] client slot id={} slot={} state={} menuState={} item={}x{} playerId={} previewPlayer={} applies={}",
@@ -84,7 +114,7 @@ public abstract class ClientContainerDebugMixin {
          packet.getItem().getItem(),
          packet.getItem().getCount(),
          player.getId(),
-         preview != null && preview.player != null && preview.player == player,
+         previewPlayer,
          applies
       );
    }

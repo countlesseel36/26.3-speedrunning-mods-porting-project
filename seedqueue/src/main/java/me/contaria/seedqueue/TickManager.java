@@ -472,7 +472,7 @@ public final class TickManager {
       if (minecraft.player == null) {
          inventoryResyncPending = false;
          inventoryResyncTicks = 0;
-      } else if (liveEntry() != null && Boolean.parseBoolean(System.getProperty("seedqueue.inventoryResync", "true"))) {
+      } else if (liveEntry() != null && Boolean.parseBoolean(System.getProperty("seedqueue.inventoryResync", "false"))) {
          if (!inventoryResyncPending) {
             inventoryResyncPending = true;
             inventoryResyncTicks = 0;
@@ -522,7 +522,7 @@ public final class TickManager {
 
       sessionDiagnostics();
       DiagnosticsManager.logHeapTrend();
-      memoryGuard();
+      lastClientTickAt = System.currentTimeMillis();
    }
 
    /**
@@ -570,7 +570,7 @@ public final class TickManager {
    }
 
    static void keepWallQueueFilled(Minecraft minecraft) {
-      if (!heapPressure && QueueConfig.autoQueue && canQueueAnother()) {
+      if (QueueConfig.autoQueue && canQueueAnother()) {
          refillQueue(minecraft);
       }
    }
@@ -579,7 +579,7 @@ public final class TickManager {
       boolean canAutoQueue = !onWall && (minecraft.gui.screen() instanceof TitleScreen || minecraft.level != null);
       long pendingCount = ENTRIES.stream().filter(arg -> !arg.transferred).count();
       int maxSlots = Math.max(1, QueueConfig.rows * QueueConfig.columns);
-      if (canAutoQueue && pendingCount < (long)effectiveQueueSize() && pendingCount < (long)maxSlots && QueueConfig.autoQueue && canQueueAnother()) {
+      if (canAutoQueue && pendingCount < (long)queueSize() && pendingCount < (long)maxSlots && QueueConfig.autoQueue && canQueueAnother()) {
          QueueEntry entry = new QueueEntry(nextEntryNumber++, nextQueueSeed());
          ENTRIES.add(entry);
          LOGGER.info("[seedqueue] queued entry #{} (seed {})", entry.number, entry.seed);

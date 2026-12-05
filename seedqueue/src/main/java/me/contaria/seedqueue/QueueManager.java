@@ -56,7 +56,7 @@ public final class QueueManager {
                   queueSize(),
                   Integer.getInteger("seedqueue.benchmarkConcurrency", QueueConfig.benchmarkConcurrency > 0 ? QueueConfig.benchmarkConcurrency : queueSize())
                )
-               : effectiveQueueSize();
+               : queueSize();
             if (value < (long)count3) {
                QueueEntry entry = new QueueEntry(nextEntryNumber++, nextQueueSeed());
                ENTRIES.add(entry);

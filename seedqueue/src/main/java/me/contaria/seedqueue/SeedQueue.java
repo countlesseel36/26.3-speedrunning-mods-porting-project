@@ -133,10 +133,9 @@ public final class SeedQueue implements ClientModInitializer {
    static Field nextTickTimeField;
    static boolean nextTickTimeResolved;
    static long lastGenDiagAt;
-   static volatile boolean heapPressure;
    static long lastHeapCheckAt;
-   /** 堆压力解除后的补充冷却结束时间。 */
-   static volatile long refillCooldownUntil;
+   /** 最近一次客户端 tick 时间，供卡顿看门狗判断是否真的卡住。 */
+   static volatile long lastClientTickAt;
    static final ConcurrentHashMap<Integer, long[]> GENERATION_PROGRESS = new ConcurrentHashMap<>();
    static long lastQueueAt;
    static final ConcurrentLinkedQueue<Path> PENDING_DELETES = new ConcurrentLinkedQueue<>();
@@ -330,24 +329,6 @@ public final class SeedQueue implements ClientModInitializer {
    }
 
 
-   /**
-    * 补充队列时实际使用的容量：堆压力中压到 3，压力解除后的 60 秒冷却内压到 4，
-    * 避免刚缓存回收完就立刻补满再次触发压力。
-    */
-   static int effectiveQueueSize() {
-      int configured = queueSize();
-
-      if (heapPressure) {
-         return Math.min(configured, 3);
-      }
-
-      if (System.currentTimeMillis() < refillCooldownUntil) {
-         return Math.min(configured, 4);
-      }
-
-      return configured;
-   }
-
    static int queueSize() {
       return QueueManager.queueSize();
    }
@@ -483,7 +464,6 @@ public final class SeedQueue implements ClientModInitializer {
    }
 
    static void memoryGuard() {
-      DiagnosticsManager.memoryGuard();
    }
 
    static void logGenerationState() {
@@ -720,6 +700,5 @@ public final class SeedQueue implements ClientModInitializer {
    public static boolean playEntry(QueueEntry entry) {
       return QueueManager.playEntry(entry);
    }
-
-
 }
+

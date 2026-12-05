@@ -173,44 +173,71 @@ public final class LifecycleManager {
    /**
     * 运行期看门狗：检测卡顿并输出线程栈。
     */
+   /**
+    * 卡顿看门狗：客户端 tick 超过 8 秒没有推进时才输出线程栈，
+    * 且 30 秒内最多输出一次；正常游玩时完全静默。
+    */
    static void startWatchdog() {
+      if (!Boolean.parseBoolean(System.getProperty("seedqueue.stallWatchdog", "true"))) {
+         return;
+      }
+
       Thread thread = new Thread(
          () -> {
+            long lastReportAt = 0L;
+
             while (true) {
                try {
-                  Thread.sleep(10000L);
+                  Thread.sleep(5000L);
                } catch (InterruptedException interruptedException) {
                   return;
                }
 
+               long now = System.currentTimeMillis();
+               long idle = now - lastClientTickAt;
+
+               // lastClientTickAt 为 0 表示客户端还没开始 tick（启动阶段），不做判断。
+               if (lastClientTickAt == 0L || idle < 8000L) {
+                  continue;
+               }
+
+               if (now - lastReportAt < 30000L) {
+                  continue;
+               }
+
+               lastReportAt = now;
+
                try {
                   java.util.Map<Thread, StackTraceElement[]> map = Thread.getAllStackTraces();
-                  Thread thread2 = null;
+                  Thread renderThread = null;
 
-                  for (Thread thread3 : map.keySet()) {
-                     if ("Render thread".equals(thread3.getName())) {
-                        thread2 = thread3;
+                  for (Thread candidate : map.keySet()) {
+                     if ("Render thread".equals(candidate.getName())) {
+                        renderThread = candidate;
                         break;
                      }
                   }
 
-                  if (thread2 != null) {
+                  LOGGER.warn("[seedqueue] client tick stalled for {}ms (render thread state={})", idle, renderThread == null ? "missing" : renderThread.getState());
+
+                  if (renderThread != null) {
                      StringBuilder builder = new StringBuilder();
 
-                     for (StackTraceElement stackTraceElement : (StackTraceElement[])map.get(thread2)) {
-                        builder.append("\n\tat ").append(stackTraceElement);
+                     for (StackTraceElement element : map.get(renderThread)) {
+                        builder.append("\n\tat ").append(element);
                      }
 
-                     LOGGER.warn("[seedqueue] watchdog: render thread state={} stack:{}", thread2.getState(), builder);
+                     LOGGER.warn("[seedqueue] render thread stack:{}", builder);
                   }
 
-                  for (Entry entry : map.entrySet()) {
-                     if (((Thread)entry.getKey()).getName().startsWith("SeedQueue server")) {
+                  for (var entry : map.entrySet()) {
+                     if (entry.getKey().getName().startsWith("SeedQueue server")) {
+                        StackTraceElement[] stack = entry.getValue();
                         LOGGER.warn(
                            "[seedqueue] watchdog: {} state={} top={}",
-                           ((Thread)entry.getKey()).getName(),
-                           ((Thread)entry.getKey()).getState(),
-                           ((StackTraceElement[])entry.getValue()).length == 0 ? "n/a" : ((StackTraceElement[])entry.getValue())[0]
+                           entry.getKey().getName(),
+                           entry.getKey().getState(),
+                           stack.length == 0 ? "n/a" : stack[0]
                         );
                      }
                   }
@@ -224,6 +251,6 @@ public final class LifecycleManager {
       thread.setDaemon(true);
       thread.setPriority(1);
       thread.start();
-      LOGGER.info("[seedqueue] watchdog started");
+      LOGGER.info("[seedqueue] stall watchdog started");
    }
 }

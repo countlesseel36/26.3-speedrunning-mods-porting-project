@@ -18,7 +18,7 @@ public abstract class ServerPlayerMenuResyncMixin {
    @Inject(method = "openMenu", at = @At("TAIL"))
    private void seedqueue$resyncOpenedMenu(MenuProvider provider, CallbackInfoReturnable<OptionalInt> callback) {
       if (!callback.getReturnValue().isPresent()
-         || !Boolean.parseBoolean(System.getProperty("seedqueue.inventoryResync", "true"))) {
+         || !Boolean.parseBoolean(System.getProperty("seedqueue.inventoryResync", "false"))) {
          return;
       }
 

@@ -10,28 +10,34 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 诊断：-Dseedqueue.inventoryDebug=true 时记录容器点击涉及的物品组件差异，
- * 用于排查“同类物品不合并”是否由组件不同或客户端状态不同步导致。
+ * 诊断容器点击：
+ * - 始终记录“点击后槽位与光标都没变化”的异常（无需 -Dseedqueue.inventoryDebug）；
+ * - -Dseedqueue.inventoryDebug=true 时额外记录每次点击的完整细节与服务端结果。
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ContainerClickDebugMixin {
+   private static final ThreadLocal<ItemStack> SEEDQUEUE$CLICKED_BEFORE = ThreadLocal.withInitial(() -> ItemStack.EMPTY);
+   private static final ThreadLocal<ItemStack> SEEDQUEUE$CARRIED_BEFORE = ThreadLocal.withInitial(() -> ItemStack.EMPTY);
+   private static final ThreadLocal<Integer> SEEDQUEUE$SLOT = ThreadLocal.withInitial(() -> -999);
+
    @Inject(method = "handleContainerClick", at = @At("HEAD"))
    private void seedqueue$debugContainerClick(ServerboundContainerClickPacket packet, CallbackInfo callback) {
-      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
-         return;
-      }
-
       try {
          ServerGamePacketListenerImpl self = (ServerGamePacketListenerImpl) (Object) this;
          var menu = self.player.containerMenu;
+         int slot = packet.slotNum();
 
-         if (menu.containerId != packet.containerId() || packet.slotNum() < 0 || packet.slotNum() >= menu.slots.size()) {
+         if (menu.containerId != packet.containerId() || slot < 0 || slot >= menu.slots.size()) {
+            SEEDQUEUE$SLOT.set(-999);
             return;
          }
 
-         ItemStack clicked = menu.getSlot(packet.slotNum()).getItem();
+         ItemStack clicked = menu.getSlot(slot).getItem();
+         SEEDQUEUE$SLOT.set(slot);
+         SEEDQUEUE$CLICKED_BEFORE.set(clicked.copy());
+         SEEDQUEUE$CARRIED_BEFORE.set(menu.getCarried().copy());
 
-         if (clicked.isEmpty()) {
+         if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
             return;
          }
 
@@ -40,7 +46,7 @@ public abstract class ContainerClickDebugMixin {
             menu.containerId,
             packet.stateId(),
             menu.getStateId(),
-            packet.slotNum(),
+            slot,
             packet.buttonNum(),
             packet.containerInput(),
             menu.getCarried().getItem(),
@@ -49,67 +55,71 @@ public abstract class ContainerClickDebugMixin {
             clicked.getCount(),
             clicked.getComponentsPatch()
          );
-
-         var inventory = self.player.getInventory();
-
-         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            ItemStack other = inventory.getItem(slot);
-
-            if (!other.isEmpty() && other.getItem() == clicked.getItem()) {
-               SeedQueue.LOGGER.info(
-                  "[seedqueue] compare invSlot={} item={} x{} same={} patch={}",
-                  slot,
-                  other.getItem(),
-                  other.getCount(),
-                  ItemStack.isSameItemSameComponents(clicked, other),
-                  other.getComponentsPatch()
-               );
-               break;
-            }
-         }
       } catch (Throwable error) {
-         SeedQueue.LOGGER.warn("[seedqueue] container click debug failed", error);
+         SeedQueue.LOGGER.debug("[seedqueue] container click debug failed", error);
       }
    }
 
    @Inject(method = "handleContainerClick", at = @At("TAIL"))
-   private void seedqueue$debugAfterClick(ServerboundContainerClickPacket packet, CallbackInfo callback) {
-      if (!Boolean.getBoolean("seedqueue.inventoryDebug")) {
-         return;
-      }
-
+   private void seedqueue$afterContainerClick(ServerboundContainerClickPacket packet, CallbackInfo callback) {
       try {
          ServerGamePacketListenerImpl self = (ServerGamePacketListenerImpl) (Object) this;
          var menu = self.player.containerMenu;
+         int slot = SEEDQUEUE$SLOT.get();
 
-         if (menu.containerId != packet.containerId() || packet.slotNum() < 0 || packet.slotNum() >= menu.slots.size()) {
+         if (slot < 0 || menu.containerId != packet.containerId() || slot >= menu.slots.size()) {
             return;
          }
 
-         ItemStack clicked = menu.getSlot(packet.slotNum()).getItem();
-         SeedQueue.LOGGER.info(
-            "[seedqueue] after slot={} state={} carried={}x{} clicked={}x{}",
-            packet.slotNum(),
-            menu.getStateId(),
-            menu.getCarried().getItem(),
-            menu.getCarried().getCount(),
-            clicked.getItem(),
-            clicked.getCount()
-         );
+         ItemStack clicked = menu.getSlot(slot).getItem();
+         ItemStack carried = menu.getCarried();
+         ItemStack clickedBefore = SEEDQUEUE$CLICKED_BEFORE.get();
+         ItemStack carriedBefore = SEEDQUEUE$CARRIED_BEFORE.get();
 
-         var inventory = self.player.getInventory();
-         int shown = 0;
+         boolean ineffective = ItemStack.matches(clickedBefore, clicked) && ItemStack.matches(carriedBefore, carried)
+            && (!clickedBefore.isEmpty() || !carriedBefore.isEmpty());
 
-         for (int slot = 0; slot < inventory.getContainerSize() && shown < 6; slot++) {
-            ItemStack other = inventory.getItem(slot);
+         if (ineffective) {
+            SeedQueue.LOGGER.warn(
+               "[seedqueue] ANOMALY ineffective click container={} slot={} state={} input={} clickedBefore={}x{} carriedBefore={}x{} clickedAfter={}x{} carriedAfter={}x{}",
+               menu.containerId,
+               slot,
+               menu.getStateId(),
+               packet.containerInput(),
+               clickedBefore.getItem(),
+               clickedBefore.getCount(),
+               carriedBefore.getItem(),
+               carriedBefore.getCount(),
+               clicked.getItem(),
+               clicked.getCount(),
+               carried.getItem(),
+               carried.getCount()
+            );
+         } else if (Boolean.getBoolean("seedqueue.inventoryDebug")) {
+            SeedQueue.LOGGER.info(
+               "[seedqueue] after slot={} state={} carried={}x{} clicked={}x{}",
+               slot,
+               menu.getStateId(),
+               carried.getItem(),
+               carried.getCount(),
+               clicked.getItem(),
+               clicked.getCount()
+            );
 
-            if (!other.isEmpty() && other.getItem() == clicked.getItem()) {
-               SeedQueue.LOGGER.info("[seedqueue] after invSlot={} x{}", slot, other.getCount());
-               shown++;
+            var inventory = self.player.getInventory();
+            int shown = 0;
+
+            for (int i = 0; i < inventory.getContainerSize() && shown < 6; i++) {
+               ItemStack other = inventory.getItem(i);
+
+               if (!other.isEmpty() && other.getItem() == clicked.getItem()) {
+                  SeedQueue.LOGGER.info("[seedqueue] after invSlot={} x{}", i, other.getCount());
+                  shown++;
+               }
             }
          }
       } catch (Throwable error) {
-         SeedQueue.LOGGER.warn("[seedqueue] container after-click debug failed", error);
+         SeedQueue.LOGGER.debug("[seedqueue] container after-click debug failed", error);
       }
    }
 }

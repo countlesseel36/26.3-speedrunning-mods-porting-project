@@ -118,17 +118,6 @@ public final class PreviewPipeline {
                               return;
                            }
 
-                            try {
-                               net.minecraft.core.BlockPos varPreviewSpawn = entry3.externalPreview.spawn;
-                               int varPreviewCx = varPreviewSpawn.getX() >> 4;
-                               int varPreviewCz = varPreviewSpawn.getZ() >> 4;
-                               net.minecraft.world.level.chunk.LevelChunk varPreviewChunk = (net.minecraft.world.level.chunk.LevelChunk)entry3.externalPreview.level.getChunk(varPreviewCx, varPreviewCz);
-                               int varPreviewY = varPreviewChunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, 8, 8);
-                               net.minecraft.world.level.block.state.BlockState varPreviewState = varPreviewChunk.getBlockState(new net.minecraft.core.BlockPos(8, varPreviewY - 1, 8));
-                               SeedQueue.LOGGER.info("[seedqueue] card #{} preview sample: chunk({},{}) block({},{},{})={}", entry3.number, varPreviewCx, varPreviewCz, varPreviewCx * 16 + 8, varPreviewY - 1, varPreviewCz * 16 + 8, varPreviewState.getBlock());
-                            } catch (Throwable varPreviewError) {
-                               SeedQueue.LOGGER.warn("[seedqueue] card #{} preview sample failed", entry3.number, varPreviewError);
-                            }
                            SodiumLevelCache.markPreview(entry3.externalPreview.level, entry3.externalPreview.spawn);
                            if (entry3.renderProperties == null) {
                               entry3.renderProperties = new WorldPreviewProperties(
@@ -195,7 +184,7 @@ public final class PreviewPipeline {
                            PreviewState.frameSwapEntry = entry3;
                            PreviewState.renderDistance = SeedQueue.previewRadius(entry3) + 2;
                            long value4 = Math.max(1L, Math.round(1000.0 / ((double)count2 * (double)Math.max(1, list.size()))));
-                            PreviewState.frameSwapDwellUntil = Math.max(value + value4, value + 100L);
+                            PreviewState.frameSwapDwellUntil = Math.max(value + value4, value + Math.max(100L, Long.getLong("seedqueue.previewMinDwellMs", 200L)));
                         } catch (Throwable error2) {
                            SeedQueue.LOGGER.warn("[seedqueue] failed to arm wall frame for #{}", entry3.number, error2);
                            WorldPreview.deactivateExternal();
